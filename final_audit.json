@@ -1,0 +1,12 @@
+[2026-11-03T20:37:02.279Z]  @firebase/firestore: Firestore (12.10.0): Error using user provided cache. Falling back to memory cache: FirebaseError: [code=unimplemented]: IndexedDB persistence is only available on platforms that support LocalStorage.
+node:internal/process/promises:394
+    triggerUncaughtException(err, true /* fromPromise */);
+    ^
+
+[FirebaseError: 8 RESOURCE_EXHAUSTED: Quota limit exceeded. Retry after quota limits are reset or enable billing for this project to avoid quota checks. Cause - Quota exceeded for quota metric 'Free daily read units per project (free tier database)' and limit 'Free daily read units per project (free tier database) per day' of service 'firestore.googleapis.com' for consumer 'project_number:903385712888'. This database cannot exceed free quota limits even when a billing instrument is enabled.] {
+  code: 'resource-exhausted',
+  customData: undefined,
+  toString: [Function (anonymous)]
+}
+
+Node.js v22.23.3

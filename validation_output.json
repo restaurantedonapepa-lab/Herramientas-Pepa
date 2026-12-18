@@ -1,0 +1,7 @@
+Validating date: 2026-07-01
+Rango: 2026-07-01T00:00:00.000Z - 2026-07-01T23:59:59.000Z
+[2026-11-03T20:32:55.065Z]  @firebase/firestore: Firestore (12.10.0): Error using user provided cache. Falling back to memory cache: FirebaseError: [code=unimplemented]: IndexedDB persistence is only available on platforms that support LocalStorage.
+Docs devueltos por Firestore: 64
+Documentos después del mapeo: 64
+Documentos después del filtrado: 59
+Documentos "renderizados": 59

@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { collection, onSnapshot, addDoc, updateDoc, deleteDoc, doc, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, getDriveImageUrl, auth } from '../firebase';
+import { autoSyncOfficialPrices } from '../utils/syncPrices';
 import { Product, Ingredient, RecipeItem } from '../types';
-import { Plus, Edit2, Trash2, Package, UtensilsCrossed, Save, X, Search, Sparkles, MoreVertical, FileSpreadsheet, ArrowLeft, Upload, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { Plus, Edit2, Trash2, Package, UtensilsCrossed, Save, X, Search, Sparkles, MoreVertical, FileSpreadsheet, ArrowLeft, Upload, Image as ImageIcon, Loader2, Share2 } from 'lucide-react';
 import { ImageUpload } from './ImageUpload';
+import { MetaCatalogModal } from './MetaCatalogModal';
 import Swal from 'sweetalert2';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -26,6 +28,7 @@ export const InventoryView: React.FC = () => {
   const [ingredients, setIngredients] = useState<Ingredient[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isMetaModalOpen, setIsMetaModalOpen] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [editingItem, setEditingItem] = useState<any>(null);
   const [isProductActive, setIsProductActive] = useState(true);
@@ -61,7 +64,9 @@ export const InventoryView: React.FC = () => {
         handleFirestoreError(error, OperationType.GET, 'ingredients');
       });
       unsubProducts = onSnapshot(collection(db, 'products'), (snapshot) => {
-        setProducts(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Product)));
+        const prods = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Product));
+        autoSyncOfficialPrices(prods);
+        setProducts(prods);
       }, (error) => {
         handleFirestoreError(error, OperationType.GET, 'products');
       });
@@ -207,6 +212,168 @@ export const InventoryView: React.FC = () => {
     } catch (error) {
       console.error("Error cleaning duplicates:", error);
       Swal.fire('Error', 'Hubo un problema al eliminar los duplicados.', 'error');
+    }
+  };
+
+  const handleUpdateOfficialPrices = async () => {
+    const confirm = await Swal.fire({
+      title: '¿Actualizar Precios Oficiales?',
+      text: "Se actualizarán los precios de los platos en el inventario según la lista oficial proporcionada.",
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonColor: '#dc2626',
+      cancelButtonColor: '#6b7280',
+      confirmButtonText: 'Sí, actualizar',
+      cancelButtonText: 'Cancelar'
+    });
+
+    if (!confirm.isConfirmed) return;
+
+    const officialPrices = [
+      { name: "QUESO FRITO CON YUCA", category: "ENTRADAS", price: 15000 },
+      { name: "CHICHARRON CON YUCA", category: "ENTRADAS", price: 25000 },
+      { name: "PATACON CON HOGAO Y QUESO FRITO", category: "ENTRADAS", price: 20000 },
+      { name: "DEDITOS DE QUESO", category: "ENTRADAS", price: 20000 },
+      { name: "SOPA DE MINESTRONE", category: "ENTRADAS", price: 18000 },
+
+      { name: "DESAYUNO DOÑA PEPA", category: "DESAYUNOS", price: 20000 },
+      { name: "CALENTADO PAISA", category: "DESAYUNOS", price: 20000 },
+      { name: "COMBO DESAYUNO", category: "DESAYUNOS", price: 17000 },
+      { name: "CALDO DE COSTILLA", category: "DESAYUNOS", price: 20000 },
+      { name: "CALDO DE HUEVOS", category: "DESAYUNOS", price: 17000 },
+      { name: "CALDO DE PESCADO", category: "DESAYUNOS", price: 20000 },
+      { name: "CARNE ASADA", category: "DESAYUNOS", price: 19000 },
+
+      { name: "CREMA POLLO", category: "CREMAS", price: 18000 },
+      { name: "CREMA CHAMPIÑON", category: "CREMAS", price: 18000 },
+      { name: "CREMA CEBOLLA", category: "CREMAS", price: 18000 },
+      { name: "CREMA POLLO-CHAMPIÑON", category: "CREMAS", price: 23000 },
+      { name: "CREMA CAMARÓN", category: "CREMAS", price: 23000 },
+
+      { name: "CESAR CON POLLO", category: "ENSALADAS", price: 30000 },
+      { name: "ENSALADA CON POLLO", category: "ENSALADAS", price: 27000 },
+      { name: "ENSALADA DOÑA PEPA", category: "ENSALADAS", price: 40000 },
+      { name: "ENSALADA DE AGUACATE", category: "ENSALADAS", price: 20000 },
+
+      { name: "BAGRE", category: "SANCOCHOS", price: 42000 },
+      { name: "COLA, POLLO", category: "SANCOCHOS", price: 30000 },
+      { name: "PESCADO, GALLINA, COSTILLA", category: "SANCOCHOS", price: 32000 },
+      { name: "MEDIO SANCOCHO (Cola, Pollo, Pescado, Costilla)", category: "SANCOCHOS", price: 25000 },
+
+      { name: "BANDEJA DOÑA PEPA", category: "PLATOS TIPICOS", price: 50000 },
+      { name: "BANDEJA PAISA", category: "PLATOS TIPICOS", price: 35000 },
+      { name: "FRIJOLADA", category: "PLATOS TIPICOS", price: 35000 },
+      { name: "FRIJOLADA CON PEZUÑA", category: "PLATOS TIPICOS", price: 35000 },
+
+      { name: "ARROZ MARINERA", category: "ARROZ VARIADOS", price: 62000 },
+      { name: "ARROZ CON CAMARÓN", category: "ARROZ VARIADOS", price: 62000 },
+      { name: "ARROZ DOÑA PEPA", category: "ARROZ VARIADOS", price: 60000 },
+      { name: "ARROZ CON POLLO", category: "ARROZ VARIADOS", price: 33000 },
+
+      { name: "LASAGNA", category: "PASTAS", price: 33000 },
+      { name: "POLLO", category: "PASTAS", price: 33000 },
+      { name: "BOLOGNESA", category: "PASTAS", price: 32000 },
+      { name: "CARBONARA", category: "PASTAS", price: 32000 },
+      { name: "ALFREDO", category: "PASTAS", price: 35000 },
+      { name: "MARISCOS", category: "PASTAS", price: 60000 },
+      { name: "CAMARONES", category: "PASTAS", price: 62000 },
+
+      { name: "PARRILLADA DOÑA PEPA", category: "CARNES", price: 70000 },
+      { name: "BABY BEEF", category: "CARNES", price: 60000 },
+      { name: "1/2 BABY BEEF", category: "CARNES", price: 50000 },
+      { name: "CHURRASCO", category: "CARNES", price: 55000 },
+      { name: "1/2 CHURRASCO", category: "CARNES", price: 45000 },
+      { name: "BISTEC RES A CABALLO", category: "CARNES", price: 55000 },
+      { name: "SOBREBARRIGA AL GUSTO", category: "CARNES", price: 47000 },
+      { name: "LENGUA AL GUSTO", category: "CARNES", price: 47000 },
+      { name: "LOMO CERDO", category: "CARNES", price: 52000 },
+      { name: "CHULETA VALLUNA", category: "CARNES", price: 58000 },
+      { name: "PICADA PARA 2", category: "CARNES", price: 72000 },
+      { name: "PICADA PARA 3", category: "CARNES", price: 125000 },
+      { name: "PICADA PARA 5", category: "CARNES", price: 150000 },
+
+      { name: "CABRITO EN SALSA DE LA CASA", category: "ESPECIALIDADES", price: 52000 },
+      { name: "COSTILLA EN SALSA BBQ", category: "ESPECIALIDADES", price: 50000 },
+      { name: "BAGRE EN SALSA DE CAMARON", category: "ESPECIALIDADES", price: 65000 },
+      { name: "TRUCHA EN SALSA CAMARON", category: "ESPECIALIDADES", price: 65000 },
+      { name: "SALMON AL AJILLO", category: "ESPECIALIDADES", price: 65000 },
+      { name: "COCTEL DE CAMARON", category: "ESPECIALIDADES", price: 48000 },
+      { name: "AJIACO", category: "ESPECIALIDADES", price: 33000 },
+
+      { name: "POLLO FRITO O EN SALSA", category: "POLLOS", price: 32000 },
+      { name: "POLLO EN CHAMPIÑONES", category: "POLLOS", price: 48000 },
+      { name: "POLLO CANASTA (4PZAS)", category: "POLLOS", price: 34000 },
+      { name: "POLLO A LA PLANCHA", category: "POLLOS", price: 32000 },
+      { name: "POLLO PARMESANO", category: "POLLOS", price: 50000 },
+      { name: "CROQUETAS DE POLLO", category: "POLLOS", price: 34000 },
+
+      { name: "SALCHIPOLLO", category: "COMIDAS RAPIDAS", price: 27000 },
+      { name: "CHORIPOLLO", category: "COMIDAS RAPIDAS", price: 29000 },
+      { name: "PERRO AMERICANO", category: "COMIDAS RAPIDAS", price: 12000 },
+      { name: "HAMBURGUESAS (Carne o pollo + Papas fritas)", category: "COMIDAS RAPIDAS", price: 19000 },
+      { name: "HAMBURGUESA MIXTA (Carne y pollo)", category: "COMIDAS RAPIDAS", price: 27000 },
+      { name: "HAMBURGUESA PEPA (Carne, pollo y chuleta)", category: "COMIDAS RAPIDAS", price: 35000 },
+      { name: "HAMBURGUESA CHORIMAX (Doble carne y chorizo de la casa)", category: "COMIDAS RAPIDAS", price: 32000 },
+      { name: "PATACÓN CON POLLO", category: "COMIDAS RAPIDAS", price: 27000 },
+      { name: "PATACÓN CON CARNE", category: "COMIDAS RAPIDAS", price: 27000 },
+      { name: "ALITAS PICANTES O BBQ", category: "COMIDAS RAPIDAS", price: 25000 },
+      { name: "SÁNDWICH POLLO", category: "COMIDAS RAPIDAS", price: 22000 },
+      { name: "SÁNDWICH ATÚN", category: "COMIDAS RAPIDAS", price: 25000 },
+      { name: "SÁNDWICH JAMÓN Y QUESO", category: "COMIDAS RAPIDAS", price: 15000 },
+      { name: "CLUB HOUSE", category: "COMIDAS RAPIDAS", price: 32000 },
+
+      { name: "CAMARONES AL AJILLO", category: "PESCADOS Y MARISCOS", price: 65000 },
+      { name: "CAMARONES REBOSADOS", category: "PESCADOS Y MARISCOS", price: 65000 },
+      { name: "CAZUELA DE CAMARONES", category: "PESCADOS Y MARISCOS", price: 58000 },
+      { name: "CAZUELA DE MARISCOS", category: "PESCADOS Y MARISCOS", price: 55000 },
+      { name: "CAZUELA DE BAGRE", category: "PESCADOS Y MARISCOS", price: 52000 },
+      { name: "ROBALO A LA MARINERA", category: "PESCADOS Y MARISCOS", price: 58000 },
+      { name: "ROBALO FRITO", category: "PESCADOS Y MARISCOS", price: 42000 },
+      { name: "ROBALO AL GRATÍN", category: "PESCADOS Y MARISCOS", price: 48000 },
+      { name: "BAGRE AL GUSTO", category: "PESCADOS Y MARISCOS", price: 42000 },
+      { name: "MOJARRA AL GUSTO", category: "PESCADOS Y MARISCOS", price: 42000 },
+      { name: "TRUCHA FRITA", category: "PESCADOS Y MARISCOS", price: 42000 },
+      { name: "TRUCHA A LA MARINERA", category: "PESCADOS Y MARISCOS", price: 60000 },
+
+      { name: "JUGOS NATURALES", category: "BEBIDAS", price: 6000 },
+      { name: "JUGO EN LECHE", category: "BEBIDAS", price: 7000 },
+      { name: "CERVEZA NACIONAL 330", category: "BEBIDAS", price: 6000 },
+      { name: "CERVEZA NACIONAL 750", category: "BEBIDAS", price: 10000 },
+      { name: "CLUB COLOMBIA 330", category: "BEBIDAS", price: 7000 },
+      { name: "CLUB COLOMBIA 750", category: "BEBIDAS", price: 12000 },
+      { name: "GASEOSA", category: "BEBIDAS", price: 5000 },
+      { name: "JARRA FRAPPÉ", category: "BEBIDAS", price: 17000 },
+      { name: "MEDIA JARRA FRAPPÉ", category: "BEBIDAS", price: 10000 },
+      { name: "JARRA AGUA PANELA", category: "BEBIDAS", price: 12000 },
+      { name: "MEDIA JARRA AGUA PANELA", category: "BEBIDAS", price: 7000 },
+      { name: "CAFE CON LECHE", category: "BEBIDAS", price: 4000 },
+      { name: "CHOCOLATE CALIENTE", category: "BEBIDAS", price: 5000 },
+      { name: "BATIDO DE CERELAC", category: "BEBIDAS", price: 8000 },
+      { name: "BATIDO CHOCOLATADA", category: "BEBIDAS", price: 8000 }
+    ];
+
+    let updatedCount = 0;
+    const batch = writeBatch(db);
+
+    for (const item of officialPrices) {
+      const found = products.find(p => p.name.toLowerCase().trim() === item.name.toLowerCase().trim());
+      if (found) {
+        const prodRef = doc(db, 'products', found.id);
+        batch.update(prodRef, { price: item.price });
+        updatedCount++;
+      }
+    }
+
+    try {
+      await batch.commit();
+      Swal.fire({
+        title: '¡Precios Actualizados!',
+        text: `Se han actualizado los precios de ${updatedCount} platos exitosamente según la lista oficial.`,
+        icon: 'success'
+      });
+    } catch (error) {
+      console.error("Error updating official prices:", error);
+      Swal.fire('Error', 'No se pudieron actualizar los precios en la base de datos.', 'error');
     }
   };
 
@@ -433,6 +600,18 @@ export const InventoryView: React.FC = () => {
                   className="w-full px-4 py-3 text-left hover:bg-orange-50 text-orange-600 font-bold flex items-center gap-3 transition"
                 >
                   <Sparkles className="w-4 h-4" /> Limpiar Duplicados
+                </button>
+                <button 
+                  onClick={handleUpdateOfficialPrices}
+                  className="w-full px-4 py-3 text-left hover:bg-green-50 text-green-600 font-bold flex items-center gap-3 transition"
+                >
+                  <Sparkles className="w-4 h-4" /> Actualizar Precios Oficiales
+                </button>
+                <button 
+                  onClick={() => setIsMetaModalOpen(true)}
+                  className="w-full px-4 py-3 text-left hover:bg-emerald-50 text-emerald-600 font-bold flex items-center gap-3 transition"
+                >
+                  <Share2 className="w-4 h-4" /> Feed Meta / WhatsApp
                 </button>
                 <button 
                   onClick={handleImportFromSheets}
@@ -832,6 +1011,12 @@ export const InventoryView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <MetaCatalogModal
+        isOpen={isMetaModalOpen}
+        onClose={() => setIsMetaModalOpen(false)}
+        products={products}
+      />
     </div>
   );
 };

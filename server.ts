@@ -5,6 +5,12 @@ import { fileURLToPath } from "url";
 import { google } from "googleapis";
 import { GoogleAdsApi } from "google-ads-api";
 import dotenv from "dotenv";
+import {
+  buildMetaCatalogRows,
+  resolveRequestBaseUrl,
+  serializeMetaCatalogCsv,
+  serializeMetaCatalogXml,
+} from "./api/meta-catalog.js";
 
 dotenv.config();
 
@@ -28,6 +34,84 @@ async function startServer() {
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
   });
+
+  // Meta Commerce Manager / WhatsApp Business Catalog Feed (CSV & XML)
+  const serveMetaCatalog = async (
+    req: express.Request,
+    res: express.Response,
+    format: "csv" | "xml",
+    defaults?: { priceMode?: "menu" | "delivery"; excludeAlcohol?: boolean }
+  ) => {
+    try {
+      const priceMode =
+        req.query.priceMode === "delivery"
+          ? "delivery"
+          : req.query.priceMode === "menu"
+            ? "menu"
+            : defaults?.priceMode || "menu";
+      const excludeAlcohol =
+        req.query.excludeAlcohol === "1" || req.query.excludeAlcohol === "true"
+          ? true
+          : req.query.excludeAlcohol === "0" || req.query.excludeAlcohol === "false"
+            ? false
+            : Boolean(defaults?.excludeAlcohol);
+      const includeWithoutImage =
+        req.query.includeWithoutImage === "1" || req.query.includeWithoutImage === "true";
+
+      const baseUrl = resolveRequestBaseUrl(req.headers, req.get("host"));
+      const items = await buildMetaCatalogRows({
+        priceMode,
+        excludeAlcohol,
+        includeWithoutImage,
+        baseUrl,
+      });
+
+      res.setHeader("Cache-Control", "public, max-age=300");
+      if (format === "xml") {
+        res.setHeader("Content-Type", "application/xml; charset=utf-8");
+        res.setHeader("Content-Disposition", 'inline; filename="meta-catalog-dona-pepa.xml"');
+        res.send(serializeMetaCatalogXml(items, baseUrl));
+        return;
+      }
+
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", 'inline; filename="meta-catalog-dona-pepa.csv"');
+      res.send(serializeMetaCatalogCsv(items));
+    } catch (error: any) {
+      console.error(`Error generating Meta ${format.toUpperCase()} catalog:`, error);
+      res.status(500).json({
+        error: `No se pudo generar el feed ${format.toUpperCase()} de Meta`,
+        details: error.message,
+      });
+    }
+  };
+
+  app.get("/api/meta-catalog.csv", (req, res) => serveMetaCatalog(req, res, "csv"));
+  app.get("/api/meta-catalog.xml", (req, res) => serveMetaCatalog(req, res, "xml"));
+  app.get("/api/meta-catalog-delivery.csv", (req, res) =>
+    serveMetaCatalog(req, res, "csv", { priceMode: "delivery", excludeAlcohol: true })
+  );
+  app.get("/api/meta-catalog-menu.csv", (req, res) =>
+    serveMetaCatalog(req, res, "csv", { priceMode: "menu", excludeAlcohol: true })
+  );
+  app.get("/api/meta-catalog-delivery-all.csv", (req, res) =>
+    serveMetaCatalog(req, res, "csv", { priceMode: "delivery", excludeAlcohol: false })
+  );
+  app.get("/api/meta-catalog-menu-all.csv", (req, res) =>
+    serveMetaCatalog(req, res, "csv", { priceMode: "menu", excludeAlcohol: false })
+  );
+  app.get("/api/meta-catalog-delivery.xml", (req, res) =>
+    serveMetaCatalog(req, res, "xml", { priceMode: "delivery", excludeAlcohol: true })
+  );
+  app.get("/api/meta-catalog-menu.xml", (req, res) =>
+    serveMetaCatalog(req, res, "xml", { priceMode: "menu", excludeAlcohol: true })
+  );
+  app.get("/api/meta-catalog-delivery-all.xml", (req, res) =>
+    serveMetaCatalog(req, res, "xml", { priceMode: "delivery", excludeAlcohol: false })
+  );
+  app.get("/api/meta-catalog-menu-all.xml", (req, res) =>
+    serveMetaCatalog(req, res, "xml", { priceMode: "menu", excludeAlcohol: false })
+  );
 
   // Get Auth URL
   app.get("/api/auth/google-ads/url", (req, res) => {

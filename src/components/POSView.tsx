@@ -2,9 +2,10 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   collection, onSnapshot, addDoc, updateDoc, doc, 
   increment, serverTimestamp, query, where, getDocs,
-  setDoc, orderBy, deleteDoc, deleteField, getDoc, limit
+  setDoc, orderBy, deleteDoc, deleteField, getDoc, limit, Timestamp
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, getDriveImageUrl, auth } from '../firebase';
+import { autoSyncOfficialPrices } from '../utils/syncPrices';
 import { Product, Ingredient, SaleItem, Table, Sale, Expense, BusinessSettings } from '../types';
 import { 
   Search, Trash2, CreditCard, Banknote, QrCode, User, 
@@ -41,6 +42,7 @@ import {
   saleMatchesMethod, 
   getMethodAmountFromSale 
 } from '../utils/paymentUtils';
+import { normalizeTimestamp } from '../utils/dateUtils';
 import {
   DndContext,
   closestCenter,
@@ -168,7 +170,7 @@ export const POSView: React.FC = () => {
     } else if (timestamp?.type === 'firestore/timestamp/1.0') {
       d = new Date(timestamp.seconds * 1000 + (timestamp.nanoseconds || 0) / 1000000);
     } else {
-      d = new Date(timestamp);
+      d = normalizeTimestamp(timestamp);
     }
     if (isNaN(d.getTime())) return '';
     try {
@@ -543,7 +545,9 @@ export const POSView: React.FC = () => {
       }
 
       unsubProducts = onSnapshot(collection(db, 'products'), (snapshot) => {
-        setProducts(snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Product)));
+        const prods = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Product));
+        autoSyncOfficialPrices(prods);
+        setProducts(prods);
       }, (error) => handleFirestoreError(error, OperationType.GET, 'products'));
 
       unsubIngredients = onSnapshot(collection(db, 'ingredients'), (snapshot) => {
@@ -655,8 +659,18 @@ export const POSView: React.FC = () => {
 
       // 2. Intentar consultar Firestore de fondo
     try {
-      const salesQuery = query(collection(db, 'sales'), orderBy('timestamp', 'desc'), limit(500));
-      const expensesQuery = query(collection(db, 'expenses'), orderBy('timestamp', 'desc'), limit(200));
+      const start = new Date(reportRange.start);
+      const end = new Date(reportRange.end);
+      end.setHours(23, 59, 59, 999);
+      
+      const salesQuery = query(collection(db, 'sales'), 
+        where('timestamp', '>=', Timestamp.fromDate(start)),
+        where('timestamp', '<=', Timestamp.fromDate(end)),
+        orderBy('timestamp', 'desc'));
+      const expensesQuery = query(collection(db, 'expenses'), 
+        where('timestamp', '>=', Timestamp.fromDate(start)),
+        where('timestamp', '<=', Timestamp.fromDate(end)),
+        orderBy('timestamp', 'desc'));
 
       const [salesSnap, expensesSnap] = await Promise.all([getDocs(salesQuery), getDocs(expensesQuery)]);
 
@@ -707,7 +721,12 @@ export const POSView: React.FC = () => {
 
     // 2. Intentar consultar Firestore
     try {
-      const q = query(collection(db, 'sales'), orderBy('timestamp', 'desc'), limit(400));
+      const q = isAll 
+        ? query(collection(db, 'sales'), orderBy('timestamp', 'desc'))
+        : query(collection(db, 'sales'), 
+            where('timestamp', '>=', Timestamp.fromDate(new Date(historyDate))),
+            where('timestamp', '<=', Timestamp.fromDate(new Date(`${historyDate}T23:59:59`))),
+            orderBy('timestamp', 'desc'));
       const snap = await getDocs(q);
       const remoteSales = snap.docs.map(d => ({ id: d.id, ...(d.data() as object) } as Sale));
       if (remoteSales.length > 0) saveMultipleLocalSales(remoteSales);

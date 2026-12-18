@@ -3,6 +3,7 @@ import { collection, query, where, onSnapshot, addDoc, serverTimestamp, doc, get
 import { db, handleFirestoreError, OperationType, getDriveImageUrl, auth } from '../firebase';
 import { Product, Table, Ingredient } from '../types';
 import { useCart } from '../context/CartContext';
+import { autoSyncOfficialPrices } from '../utils/syncPrices';
 import { 
   Search, ShoppingCart, Heart, Info, X, 
   Plus, Minus, Trash2, ArrowRight, Star, Globe
@@ -34,6 +35,7 @@ export const CatalogView: React.FC = () => {
     const q = query(collection(db, 'products'), where('active', '==', true));
     const unsubscribe = onSnapshot(q, (snapshot) => {
       const prods = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Product));
+      autoSyncOfficialPrices(prods);
       // Filter: only show products with imageId
       setProducts(prods.filter(p => p.imageId && p.imageId.trim() !== ''));
       setLoading(false);

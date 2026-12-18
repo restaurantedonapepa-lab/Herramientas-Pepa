@@ -1,5 +1,50 @@
 {
+  "functions": {
+    "api/meta-catalog.ts": {
+      "includeFiles": "firebase-applet-config.json"
+    }
+  },
   "rewrites": [
+    {
+      "source": "/api/meta-catalog-delivery.csv",
+      "destination": "/api/meta-catalog?format=csv&priceMode=delivery&excludeAlcohol=1"
+    },
+    {
+      "source": "/api/meta-catalog-menu.csv",
+      "destination": "/api/meta-catalog?format=csv&priceMode=menu&excludeAlcohol=1"
+    },
+    {
+      "source": "/api/meta-catalog-delivery-all.csv",
+      "destination": "/api/meta-catalog?format=csv&priceMode=delivery"
+    },
+    {
+      "source": "/api/meta-catalog-menu-all.csv",
+      "destination": "/api/meta-catalog?format=csv&priceMode=menu"
+    },
+    {
+      "source": "/api/meta-catalog-delivery.xml",
+      "destination": "/api/meta-catalog?format=xml&priceMode=delivery&excludeAlcohol=1"
+    },
+    {
+      "source": "/api/meta-catalog-menu.xml",
+      "destination": "/api/meta-catalog?format=xml&priceMode=menu&excludeAlcohol=1"
+    },
+    {
+      "source": "/api/meta-catalog-delivery-all.xml",
+      "destination": "/api/meta-catalog?format=xml&priceMode=delivery"
+    },
+    {
+      "source": "/api/meta-catalog-menu-all.xml",
+      "destination": "/api/meta-catalog?format=xml&priceMode=menu"
+    },
+    {
+      "source": "/api/meta-catalog.csv",
+      "destination": "/api/meta-catalog?format=csv"
+    },
+    {
+      "source": "/api/meta-catalog.xml",
+      "destination": "/api/meta-catalog?format=xml"
+    },
     {
       "source": "/api/(.*)",
       "destination": "/server.ts"
